@@ -13,7 +13,7 @@ set -euo pipefail
 GCP_PROJECT_ID="${GCP_PROJECT_ID:-}"           # e.g. attengrow-123456
 REGION="${REGION:-europe-west1}"
 DOMAIN="${DOMAIN:-attengrow.servemp3.com}"                           # e.g. attengrow.ddns.net (No-IP hostname, no https://)
-IMAGE_TAG="${IMAGE_TAG:-1.3}"
+IMAGE_TAG="${IMAGE_TAG:-1.4}"
 SERVER_IMAGE="${SERVER_IMAGE:-docker.io/ahuvafogel/attengrow-server:${IMAGE_TAG}}"
 CLIENT_IMAGE="${CLIENT_IMAGE:-docker.io/ahuvafogel/attengrow-client:${IMAGE_TAG}}"
 DB_NAME="${DB_NAME:-focusflow}"
@@ -77,7 +77,7 @@ gcloud run deploy "$SERVER_SVC" --image="$SERVER_IMAGE" --region="$REGION" --por
   --ingress=internal-and-cloud-load-balancing \
   --min-instances=0 --max-instances=3 --cpu=1 --memory=512Mi \
   --set-secrets="MONGODB_URI=mongodb-uri:latest,JWT_SECRET=jwt-secret:latest,GEMINI_API_KEY=gemini-api-key:latest" \
-  --set-env-vars="DB_NAME=${DB_NAME},CORS_ORIGINS=https://${DOMAIN}" --quiet
+  --set-env-vars="DB_NAME=${DB_NAME},CORS_ORIGINS=https://${DOMAIN},COOKIE_SECURE=1" --quiet
 SERVER_URL=$(gcloud run services describe "$SERVER_SVC" --region="$REGION" --format="value(status.url)")
 
 step "Cloud Run: $CLIENT_SVC  ($CLIENT_IMAGE)"

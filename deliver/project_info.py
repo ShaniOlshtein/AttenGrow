@@ -40,7 +40,7 @@ SECTIONS = [
          "4) שמירה על ציר זמן אמיתי של 10fps גם במחשב איטי (שכפול הפריים האחרון בפריימים שהוחמצו), טעינה מוקדמת של המודלים בזמן מסך ההסכמה, ו-CPU delegate כדי שהציון הראשון יגיע תוך ~12 שניות גם במכונה בלי GPU. "
          "5) השווינו גם עיבודים מקדימים (נקודות גולמיות מול חיתוך פנים 20% כמו באימון) — נשארנו עם נקודות גולמיות כמו שהמטלה מגדירה."),
         ("changes_to_recommended_api", "שינויים ב-API המומלץ", "",
-         "תוספות בלבד (שום נתיב/שדה בסיס לא שונה): שדה אופציונלי bed בתוכן; שדה אופציונלי room_code ביצירת סשן; readings מקבל attention אופציונלי (100 ערכים) ומחזיר בנוסף focused_seconds/level/stage/blooms; "
+         "שינוי אחד: מחיקת חשבון דורשת current_password (האתר משתמש ב-POST /api/users/me/delete; גם DELETE /api/users/me נתמך עם אותו גוף). כל השאר תוספות: שדה אופציונלי bed בתוכן; שדות אופציונליים room_code ו-species (הזרע שנבחר) ביצירת סשן; readings מקבל attention אופציונלי (100 ערכים) ומחזיר בנוסף focused_seconds/level/stage/blooms; "
          "GET /api/garden, GET /api/journal, GET /api/badges; חדרי לימוד: POST /api/rooms, POST /api/rooms/{code}/join, POST /api/rooms/{code}/leave, GET /api/rooms/{code}, POST /api/rooms/{code}/cheer, POST /api/rooms/{code}/presence."),
     ]),
     ("שימוש באתר", [
@@ -73,15 +73,15 @@ SECTIONS = [
         ("password_rules", "כללי סיסמה", "",
          "מינימום 8 תווים, מקסימום 128 (Pydantic, השרת מחזיר 422 עם הודעה). בטופס: מד חוזק חי (ממליץ על 12+ תווים עם אותיות, ספרות וסימנים). שינוי סיסמה מחייב את הסיסמה הנוכחית (400 אם שגויה)."),
         ("token_handling", "טיפול בטוקן", "",
-         "JWT HS256 חתום ב-JWT_SECRET (אקראי, 64 תווים), תוקף 60 דקות, נשלח ב-Authorization: Bearer ונשמר ב-localStorage. בהתנתקות ה-jti נכנס ל-denylist ב-MongoDB עם TTL index עד פקיעת הטוקן. "
-         "שינוי סיסמה מעלה token_version של המשתמש וכל הטוקנים הישנים נדחים (401). טוקן שפג ← 401 ← הלקוח מנקה את הטוקן ומעביר להתחברות."),
+         "JWT HS256 חתום ב-JWT_SECRET (אקראי, 64 תווים), תוקף 60 דקות, נשמר בדפדפן ב-cookie מסוג HttpOnly + SameSite=Strict (וב-HTTPS גם Secure), כך ש-JavaScript לא יכול לקרוא אותו; לקוחות API יכולים לשלוח Authorization: Bearer. בהתנתקות ה-jti נכנס ל-denylist ב-MongoDB עם TTL index עד פקיעת הטוקן. "
+         "שינוי סיסמה מעלה token_version של המשתמש וכל הטוקנים הישנים נדחים (401). טוקן שפג ← 401 ← הלקוח מעביר להתחברות."),
         ("access_control", "בקרת גישה", "",
-         "כל נתיב חוץ מ-/health, register ו-login דורש Bearer. השרת מאמת חתימה, תוקף, jti מול ה-denylist ו-token_version מול המשתמש. בלי טוקן / טוקן לא תקין / מבוטל ← 401 {\"detail\": ...}."),
+         "כל נתיב חוץ מ-/health, register ו-login דורש טוקן (cookie או Bearer). השרת מאמת חתימה, תוקף, jti מול ה-denylist ו-token_version מול המשתמש. בלי טוקן / טוקן לא תקין / מבוטל ← 401 {\"detail\": ...}."),
         ("data_isolation", "הפרדת נתונים", "",
          "user_id נלקח רק מהטוקן; כל שאילתה ב-content/sessions/readings מסננת לפי user_id + _id. פריט של משתמש אחר (או מזהה לא תקין) ← 404 'לא נמצא' (לא 403, כדי לא לחשוף קיום). חדרי לימוד: רק חברים יכולים לקרוא חדר (אחרת 404), ומשותפים רק שם תצוגה, ציון ושלב צמח."),
         ("input_validation", "אימות קלט", "",
          "Pydantic v2 בכל הבקשות: EmailStr, אורכי מחרוזות (כותרת ≤ 200, טקסט ≤ 100K, שם ≤ 50), score בין 0 ל-1, type מתוך רשימה סגורה. קישורי YouTube מאומתים מול רשימת דומיינים + מזהה 11 תווים; web רק http/https (חוסם javascript:). "
-         "MongoDB דרך Motor עם שאילתות מובנות (בלי הרכבת מחרוזות) ← אין הזרקה. React מבצע escaping לכל טקסט, אין dangerouslySetInnerHTML; דפי web ב-iframe עם sandbox ו-referrerPolicy=no-referrer; כותרות nosniff ו-Referrer-Policy ב-nginx. "
+         "MongoDB דרך Motor עם שאילתות מובנות (בלי הרכבת מחרוזות) ← אין הזרקה. React מבצע escaping לכל טקסט, אין dangerouslySetInnerHTML; דפי web ב-iframe עם sandbox ו-referrerPolicy=no-referrer; כותרות nosniff, Referrer-Policy ו-Content-Security-Policy ב-nginx (רק סקריפטים שלנו ושל נגן YouTube, בלי inline ובלי eval, ושליחת נתונים רק לשרת שלנו). "
          "הגבלת גודל בקשה 2MB. CORS מוגבל ל-http://localhost:3000."),
         ("camera_and_face_data", "נתוני מצלמה ופנים", "",
          "המצלמה נפתחת רק אחרי מסך הסכמה ('אני מסכים'). הווידאו ו-478 נקודות הפנים מעובדים בדפדפן בלבד (MediaPipe + onnxruntime-web) ולא יוצאים ממנו. לשרת נשלחים רק ציון (0–1), מיקום בתוכן ו-100 משקלי attention של המודל (בלי נקודות פנים). "
@@ -89,7 +89,7 @@ SECTIONS = [
         ("secrets_handling", "ניהול סודות", "",
          "סודות רק ב-.env (MONGODB_URI, DB_NAME, JWT_SECRET, GEMINI_API_KEY ריק) שנטען ע\"י docker compose. .env ב-.gitignore, לא בקוד, לא באימג'ים ולא ב-GitHub. בענן (מטלה 4): Google Secret Manager."),
         ("extra_account_security", "אבטחת חשבון נוספת", "",
-         "JWT_SECRET אקראי; הגבלת ניסיונות התחברות: 5 כישלונות ל-15 דקות לכל חשבון (אימייל, לא לפי IP שאפשר לזייף ב-X-Forwarded-For) ← 429 (נשמר ב-MongoDB עם TTL, עובד גם עם כמה שרתים); מד חוזק סיסמה; ביטול טוקנים בהחלפת סיסמה; מחיקת חשבון עם אישור כתוב."),
+         "JWT_SECRET אקראי; הגבלת ניסיונות התחברות: 5 כישלונות ל-15 דקות לכל חשבון (אימייל, לא לפי IP שאפשר לזייף ב-X-Forwarded-For) ← 429 (נשמר ב-MongoDB עם TTL, עובד גם עם כמה שרתים); מד חוזק סיסמה; ביטול טוקנים בהחלפת סיסמה; מחיקת חשבון עם אישור כתוב וסיסמה נוכחית (5 ניסיונות שגויים ל-15 דקות)."),
     ]),
     ("מצב הפרויקט", [
         ("works_fully", "מה עובד במלואו", "",

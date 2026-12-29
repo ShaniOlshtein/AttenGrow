@@ -3,8 +3,8 @@
 **התוצאה:** `https://<הדומיין>` → Load Balancer של גוגל עם HTTPS. ה-Load Balancer מעביר את `/api/*` ואת `/health` ל-Cloud Run `attengrow-server`, וכל השאר ל-Cloud Run `attengrow-client`. מסד הנתונים הוא MongoDB Atlas, והסודות שמורים ב-Secret Manager.
 
 **האימג'ים** כבר נמצאים ב-Docker Hub (ציבוריים, linux/amd64), ולא צריך לבנות כלום:
-- `ahuvafogel/attengrow-server:1.3`
-- `ahuvafogel/attengrow-client:1.3`
+- `ahuvafogel/attengrow-server:1.4`
+- `ahuvafogel/attengrow-client:1.4`
 
 הסקריפט `deploy/deploy.sh` מבצע את כל השלבים בענן. לפניו צריך לעשות ידנית את שלבים 1–4. אפשר להריץ אותו שוב כמה פעמים שרוצים: מה שכבר קיים נשאר, ומה שהשתנה מתעדכן.
 
