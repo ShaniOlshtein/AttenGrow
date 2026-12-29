@@ -76,6 +76,8 @@
 ---
 
 ## 👥 צוות הפרויקט
+
+* **אהובה פוגל (Ahuva Fogel)**
 * **שני אולשטיין (Shani Olshtein)**
 * **מיכל דוד (Michal David)**
-* **אהובה פוגל (Ahuva Fogel)**
+* 
