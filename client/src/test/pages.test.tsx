@@ -68,9 +68,11 @@ describe("Register", () => {
     expect(screen.getByRole("alert").textContent).toBe("הסיסמה חייבת להכיל לפחות 8 תווים");
     expect(calls).toHaveLength(0);
   });
-  it("existing email -> the server's message; success -> login page", async () => {
+  it("existing email -> the server's message; success -> logged in, library", async () => {
     routes["/api/auth/register"] = (_m, b) =>
       b!.email === "taken@b.co" ? reply(409, { detail: "כתובת האימייל כבר רשומה" }) : reply(201, { id: "1" });
+    routes["/api/auth/login"] = () => reply(200, { access_token: "TOK", token_type: "bearer", expires_in: 3600 });
+    routes["/api/users/me"] = () => reply(200, { id: "1", email: "new@b.co", display_name: "נועה", created_at: "" });
     at("/register", <Register />);
     fireEvent.change(screen.getByLabelText("שם תצוגה"), { target: { value: "נועה" } });
     fireEvent.change(screen.getByLabelText("אימייל"), { target: { value: " taken@b.co " } });
@@ -80,7 +82,7 @@ describe("Register", () => {
     expect(calls[0].body).toMatchObject({ email: "taken@b.co" }); // trimmed
     fireEvent.change(screen.getByLabelText("אימייל"), { target: { value: "new@b.co" } });
     fireEvent.click(screen.getByRole("button", { name: "הרשמה" }));
-    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/login"));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/library"));
   });
 });
 
@@ -92,9 +94,9 @@ describe("Login", () => {
     fireEvent.change(screen.getByLabelText("סיסמה"), { target: { value: "bad" } });
     fireEvent.click(screen.getByRole("button", { name: "התחברות" }));
     expect(await screen.findByText("אימייל או סיסמה שגויים")).toBeTruthy();
-    expect(localStorage.getItem("bloom_token")).toBeNull();
+    expect(localStorage.getItem("bloom_signed_in")).toBeNull();
   });
-  it("success stores the token and goes back to the saved page; unsafe saved pages fall back to the library", async () => {
+  it("success keeps the token out of script storage and goes back to the saved page; unsafe saved pages fall back to the library", async () => {
     routes["/api/auth/login"] = () => reply(200, { access_token: "TOK", token_type: "bearer", expires_in: 3600 });
     routes["/api/users/me"] = () => reply(200, { id: "1", email: "a@b.co", display_name: "נועה", created_at: "" });
     sessionStorage.setItem("bloom_from", "//evil.example");
@@ -103,7 +105,8 @@ describe("Login", () => {
     fireEvent.change(screen.getByLabelText("סיסמה"), { target: { value: "Password123!" } });
     fireEvent.click(screen.getByRole("button", { name: "התחברות" }));
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/library"));
-    expect(localStorage.getItem("bloom_token")).toBe("TOK");
+    expect(localStorage.getItem("bloom_signed_in")).toBe("1");
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("TOK");
     expect(sessionStorage.getItem("bloom_from")).toBeNull();
   });
 });
@@ -136,6 +139,9 @@ describe("Library", () => {
     expect(await screen.findByText("התוכן נוסף לספרייה 🌱")).toBeTruthy();
     expect(await screen.findByRole("list", { name: "רשימת תוכן" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "פתח" }).getAttribute("href")).toBe("/content/c1");
+    fireEvent.click(screen.getByRole("radio", { name: /לבנדר/ })); // pick a seed for the next session
+    expect(screen.getByRole("link", { name: "התחל סשן עם לבנדר זן" }).getAttribute("href")).toBe("/content/c1");
+    expect(sessionStorage.getItem("bloom_seed")).toBe("lavender");
     fireEvent.click(screen.getByRole("button", { name: "מחק" }));
     expect(window.confirm).toHaveBeenCalledWith('למחוק את "שיעור"?');
     expect(await screen.findByText(/הספרייה עוד ריקה/)).toBeTruthy();
@@ -198,6 +204,7 @@ describe("Garden and journal", () => {
     at("/history", <Garden />);
     const bed = await screen.findByLabelText("ערוגה מדע");
     expect(bed.textContent).toContain("12.5 דק׳ מרוכזות · ממוצע 0.66");
+    expect(screen.getByLabelText("סיכום הגינה").textContent).toContain("מינים שנאספו: 1/4");
     expect(bed.querySelector("a")!.getAttribute("href")).toBe("/history/s1");
     expect(screen.getByLabelText("ערוגה משותפת").textContent).toContain("נועה + דן");
   });

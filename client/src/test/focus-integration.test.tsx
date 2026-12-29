@@ -8,6 +8,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineEvents } from "../focus/engine";
 import FocusPanel, { FocusHooks } from "../focus/FocusPanel";
+import { flushPendingEnds } from "../focus/pendingEnds";
 import { INITIAL_PLAYBACK, reducePlayback } from "../focus/playback";
 
 // ---- controlled engine mock ----
@@ -91,7 +92,7 @@ function VideoHarness({ hooks, playingAtStart = false }: { hooks?: Partial<Focus
 }
 const TextHarness = ({ hooks }: { hooks?: Partial<FocusHooks> }) => (
   <MemoryRouter>
-    <FocusPanel contentId="C1" species="fern" hooks={{ getPosition: () => 120, ...hooks }} />
+    <FocusPanel contentId="C1" species="lotus" hooks={{ getPosition: () => 120, ...hooks }} />
   </MemoryRouter>
 );
 
@@ -106,7 +107,7 @@ describe("text content: attention -> readings -> plant -> statistics", () => {
   it("a full session: score shown, reading saved with position, plant grows, summary after end", async () => {
     render(<TextHarness />);
     await startSession();
-    expect(paths("/api/sessions")[0].body).toEqual({ content_id: "C1", room_code: null, playing: true });
+    expect(paths("/api/sessions")[0].body).toEqual({ content_id: "C1", room_code: null, playing: true, species: "lotus" });
     status("tracking");
     emit(0.8123);
     expect(screen.getByTestId("score").textContent).toBe("0.81");
@@ -122,6 +123,19 @@ describe("text content: attention -> readings -> plant -> statistics", () => {
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("2 מדידות · ממוצע 0.85"));
     expect(engine().stop).toHaveBeenCalled();
     expect(paths("/end")).toHaveLength(1);
+  });
+
+  it("the chosen seed is planted, and the finished plant keeps it when the next seed is picked", async () => {
+    const { container } = render(<TextHarness />);
+    fireEvent.click(screen.getByRole("radio", { name: /צבעוני/ }));
+    expect(sessionStorage.getItem("bloom_seed")).toBe("tulip");
+    await startSession();
+    expect(paths("/api/sessions")[0].body).toMatchObject({ species: "tulip" });
+    expect(sessionStorage.getItem("bloom_seed")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "סיים סשן" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /לבנדר/ }));
+    expect(container.querySelector(".plant-stage svg")!.getAttribute("data-species")).toBe("tulip");
+    sessionStorage.clear();
   });
 
   it("double clicks start one session and end it once", async () => {
@@ -257,6 +271,51 @@ describe("video content: measurement follows the real playback state", () => {
       emit(0.1);
     }
     expect(pause).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the plant is never lost", () => {
+  const pending = () => JSON.parse(localStorage.getItem("bloom_pending_ends") ?? "[]");
+  const offline = () => vi.stubGlobal("fetch", vi.fn(async () => {
+    throw new TypeError("Failed to fetch");
+  }));
+
+  it("closing the tab ends the session with a keepalive request", async () => {
+    render(<TextHarness />);
+    await startSession();
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+    expect(paths("/end")).toHaveLength(1);
+    const init = vi.mocked(fetch).mock.calls.find(([p]) => String(p).endsWith("/end"))![1]!;
+    expect(init.keepalive).toBe(true);
+    expect(engine().stop).toHaveBeenCalled();
+    await waitFor(() => expect(pending()).toEqual([]));
+  });
+
+  it("ending without a network: remembered, explained, and sent when the network returns", async () => {
+    const online = fetch;
+    render(<TextHarness />);
+    await startSession();
+    offline();
+    emit(0.9);
+    expect((await screen.findByTestId("offline")).textContent).toContain("אין חיבור לשרת");
+    fireEvent.click(screen.getByRole("button", { name: "סיים סשן" }));
+    expect((await screen.findByTestId("saved-for-later")).textContent).toContain("הצמח לא אבד");
+    expect(pending()).toEqual(["S1"]);
+    await flushPendingEnds();
+    expect(pending()).toEqual(["S1"]); // still offline: kept
+    vi.stubGlobal("fetch", online);
+    await flushPendingEnds();
+    expect(paths("/end").map((c) => c.path)).toEqual(["/api/sessions/S1/end"]);
+    expect(pending()).toEqual([]);
+  });
+
+  it("an end the server rejects for good (404) is not retried forever; corrupt storage is ignored", async () => {
+    localStorage.setItem("bloom_pending_ends", '["X"]');
+    vi.stubGlobal("fetch", vi.fn(async () => reply(404, { detail: "הסשן לא נמצא" })));
+    await flushPendingEnds();
+    expect(pending()).toEqual([]);
+    localStorage.setItem("bloom_pending_ends", "{oops");
+    await expect(flushPendingEnds()).resolves.toBeUndefined();
   });
 });
 

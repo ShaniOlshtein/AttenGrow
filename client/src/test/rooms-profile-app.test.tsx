@@ -50,7 +50,7 @@ describe("App routing", () => {
     expect(sessionStorage.getItem("bloom_from")).toBe("/history");
   });
   it("logged in: the shell shows the name; the landing page redirects to the library", async () => {
-    localStorage.setItem("bloom_token", "T");
+    localStorage.setItem("bloom_signed_in", "1");
     routes["/api/content"] = () => reply(200, []);
     render(<MemoryRouter initialEntries={["/"]}><AuthProvider><App /></AuthProvider></MemoryRouter>);
     expect(await screen.findByRole("heading", { name: "הספרייה שלי" })).toBeTruthy();
@@ -58,17 +58,40 @@ describe("App routing", () => {
     expect(screen.getByRole("navigation", { name: "ניווט ראשי" }).textContent).toContain("יומן הגינה");
   });
   it("logout: denylists the token and returns to login", async () => {
-    localStorage.setItem("bloom_token", "T");
+    localStorage.setItem("bloom_signed_in", "1");
     routes["/api/content"] = () => reply(200, []);
     routes["/api/auth/logout"] = () => reply(204, null);
     render(<MemoryRouter initialEntries={["/library"]}><AuthProvider><App /></AuthProvider></MemoryRouter>);
     fireEvent.click(await screen.findByRole("button", { name: "התנתק" }));
     expect(await screen.findByRole("heading", { name: "התחברות" })).toBeTruthy();
-    expect(localStorage.getItem("bloom_token")).toBeNull();
+    expect(localStorage.getItem("bloom_signed_in")).toBeNull();
     expect(calls.some((c) => c.path === "/api/auth/logout")).toBe(true);
   });
+  it("logout without a network does not pretend to have logged out", async () => {
+    localStorage.setItem("bloom_signed_in", "1");
+    routes["/api/content"] = () => reply(200, []);
+    routes["/api/auth/logout"] = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    render(<MemoryRouter initialEntries={["/library"]}><AuthProvider><App /></AuthProvider></MemoryRouter>);
+    fireEvent.click(await screen.findByRole("button", { name: "התנתק" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("ההתנתקות לא הושלמה");
+    expect(screen.getByTestId("display-name")).toBeTruthy();
+  });
+  it("server unreachable while loading: stays signed in and recovers by itself", async () => {
+    localStorage.setItem("bloom_signed_in", "1");
+    routes["/api/content"] = () => reply(200, []);
+    routes["/api/users/me"] = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    render(<MemoryRouter initialEntries={["/library"]}><AuthProvider><App /></AuthProvider></MemoryRouter>);
+    expect(await screen.findByText(/מנסים שוב אוטומטית/)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "התחברות" })).toBeNull();
+    routes["/api/users/me"] = () => reply(200, me);
+    expect(await screen.findByRole("heading", { name: "הספרייה שלי" }, { timeout: 5000 })).toBeTruthy();
+  }, 10_000);
   it("unknown page while logged in -> 'לא נמצא'", async () => {
-    localStorage.setItem("bloom_token", "T");
+    localStorage.setItem("bloom_signed_in", "1");
     render(<MemoryRouter initialEntries={["/nope"]}><AuthProvider><App /></AuthProvider></MemoryRouter>);
     expect(await screen.findByRole("heading", { name: "לא נמצא" })).toBeTruthy();
   });
@@ -81,7 +104,7 @@ describe("App routing", () => {
 
 describe("Profile", () => {
   const renderProfile = async () => {
-    localStorage.setItem("bloom_token", "T");
+    localStorage.setItem("bloom_signed_in", "1");
     render(
       <MemoryRouter initialEntries={["/profile"]}>
         <AuthProvider>
@@ -118,18 +141,24 @@ describe("Profile", () => {
     fireEvent.change(screen.getByLabelText(/סיסמה חדשה/), { target: { value: "NewPassword1" } });
     fireEvent.click(screen.getByRole("button", { name: "שינוי סיסמה" }));
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/login"));
-    expect(localStorage.getItem("bloom_token")).toBeNull();
+    expect(localStorage.getItem("bloom_signed_in")).toBeNull();
   });
-  it("delete needs the typed confirmation", async () => {
-    routes["/api/users/me"] = (m) => (m === "DELETE" ? reply(204, null) : reply(200, me));
+  it("delete needs the typed confirmation and the password; a wrong password deletes nothing", async () => {
+    routes["/api/users/me/delete"] = (_m, b) =>
+      b!.current_password === "Password123!" ? reply(204, null) : reply(400, { detail: "הסיסמה הנוכחית שגויה" });
     await renderProfile();
     const del = screen.getByRole("button", { name: "מחיקת החשבון לצמיתות" }) as HTMLButtonElement;
     expect(del.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/כדי לאשר/), { target: { value: "מחק" } });
+    expect(del.disabled).toBe(true); // password still missing
+    fireEvent.change(screen.getByLabelText("הסיסמה שלך"), { target: { value: "wrong" } });
     expect(del.disabled).toBe(false);
     fireEvent.click(del);
+    expect(await screen.findByText("הסיסמה הנוכחית שגויה")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("הסיסמה שלך"), { target: { value: "Password123!" } });
+    fireEvent.click(del);
     await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/"));
-    expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/users/me")).toBe(true);
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/users/me/delete")).toBe(true);
   });
 });
 
@@ -209,10 +238,10 @@ describe("RoomJoin", () => {
     render(<MemoryRouter initialEntries={["/room/abc234"]}><Routes><Route path="/room/:code" element={<RoomJoin />} /></Routes></MemoryRouter>);
   it("asks for consent, joins, then lists my content with room links", async () => {
     routes["/api/rooms/ABC234/join"] = () => reply(200, {});
-    routes["/api/content"] = () => reply(200, [{ id: "c1", type: "text", title: "פרק", source: "x", bed: null, created_at: "", species: "fern" }]);
+    routes["/api/content"] = () => reply(200, [{ id: "c1", type: "text", title: "פרק", source: "x", bed: null, created_at: "", species: "lotus" }]);
     renderJoin();
     expect(screen.getByText("ABC234")).toBeTruthy();
-    expect(screen.getByText(/רק שם התצוגה, ציון הריכוז ושלב הצמח משותפים/)).toBeTruthy();
+    expect(screen.getByText(/רק שם התצוגה, ציון הריכוז, סוג הצמח ושלב הצמח משותפים/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "אני מסכים/ה — הצטרפות לחדר" }));
     expect(await screen.findByRole("link", { name: "ללמוד בחדר" })).toBeTruthy();
     expect(calls.find((c) => c.path.endsWith("/join"))!.body).toEqual({ consent: true });

@@ -18,14 +18,14 @@ export function fakeCamArgs(file: string) {
   ];
 }
 
-/** Register + login through the API and put the token in localStorage (fast path for non-auth tests). */
+/** Register + login through the API: the page gets the HttpOnly cookie, the test gets the token (fast path for non-auth tests). */
 export async function apiLogin(page: Page, request: APIRequestContext, name = "בודק") {
   const email = `u_${uid()}@test.com`;
   const password = "Password123!";
   await request.post("/api/auth/register", { data: { email, password, display_name: name } });
-  const { access_token } = await (await request.post("/api/auth/login", { data: { email, password } })).json();
+  const { access_token } = await (await page.context().request.post("/api/auth/login", { data: { email, password } })).json();
   await page.goto("/login");
-  await page.evaluate((t) => localStorage.setItem("bloom_token", t), access_token);
+  await page.evaluate(() => localStorage.setItem("bloom_signed_in", "1"));
   return { token: access_token as string, email, password };
 }
 

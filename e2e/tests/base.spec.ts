@@ -27,9 +27,14 @@ test("landing → register errors → login → library CRUD → logout", async 
   await register(page, email, "short", "שירה");
   await expect(page.getByRole("alert")).toContainText("8 תווים");
 
-  await register(page, email, "Password123!", "שירה");
+  await register(page, email, "Password123!", "שירה"); // registration signs in by itself
+  await expect(page).toHaveURL(/\/library/);
+  // the token is out of reach of page scripts
+  const cookie = (await page.context().cookies(`${new URL(page.url()).origin}/api`)).find((c) => c.name === "bloom_session")!;
+  expect([cookie.httpOnly, cookie.sameSite]).toEqual([true, "Strict"]);
+  expect(await page.evaluate(() => document.cookie + JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(cookie.value);
+  await page.getByRole("button", { name: "התנתק" }).click();
   await expect(page).toHaveURL(/\/login/);
-  await expect(page.getByText("נרשמת בהצלחה")).toBeVisible();
 
   await register(page, email, "Password123!", "שירה");
   await expect(page.getByRole("alert")).toContainText("כבר רשומה");
@@ -69,7 +74,6 @@ test("user isolation: B sees 'לא נמצא' on A's item", async ({ browser }) =
   const a = await browser.newPage();
   const ea = `a_${uid()}@test.com`;
   await register(a, ea, "Password123!", "א");
-  await login(a, ea, "Password123!");
   await expect(a).toHaveURL(/\/library/);
   await a.getByLabel("כותרת").fill("פרטי של A");
   await a.getByLabel("סוג").selectOption("text");
@@ -81,7 +85,6 @@ test("user isolation: B sees 'לא נמצא' on A's item", async ({ browser }) =
   const b = await (await browser.newContext()).newPage();
   const eb = `b_${uid()}@test.com`;
   await register(b, eb, "Password123!", "ב");
-  await login(b, eb, "Password123!");
   await expect(b).toHaveURL(/\/library/);
   await b.goto(url);
   await expect(b.getByRole("heading", { name: "לא נמצא" })).toBeVisible();

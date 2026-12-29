@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, setUnauthorizedHandler, tokenStore } from "../api";
+import { api, ApiError, setUnauthorizedHandler, signedIn } from "../api";
 import { useCountdown, useThirsty } from "../focus/focusHooks";
 import { THIRSTY_AFTER_MS } from "../focus/focusLogic";
 import { useApi } from "../hooks/useApi";
@@ -34,17 +34,17 @@ describe("api()", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("sends the token and JSON body, returns the data", async () => {
-    tokenStore.set("T");
+  it("sends the JSON body, never a token from script, returns the data", async () => {
+    signedIn.set();
     fetchMock.mockResolvedValue(json(201, { id: "1" }));
     expect(await api("/api/content", { method: "POST", body: { a: 1 } })).toEqual({ id: "1" });
     const [path, init] = fetchMock.mock.calls[0];
     expect(path).toBe("/api/content");
     expect(init.method).toBe("POST");
-    expect(init.headers).toEqual({ Authorization: "Bearer T", "Content-Type": "application/json" });
+    expect(init.headers).toEqual({ "Content-Type": "application/json" });
     expect(init.body).toBe('{"a":1}');
   });
-  it("GET without token or body has no extra headers", async () => {
+  it("GET without body has no extra headers", async () => {
     fetchMock.mockResolvedValue(json(200, []));
     await api("/api/x");
     expect(fetchMock.mock.calls[0][1]).toEqual({ method: "GET", headers: {}, body: undefined });
@@ -69,22 +69,22 @@ describe("api()", () => {
     const err = await failure(api("/api/x"));
     expect([err.status, err.message]).toEqual([0, "אין חיבור לשרת. בדקו את החיבור ונסו שוב"]);
   });
-  it("401 with a token logs out (clears token, calls handler)", async () => {
+  it("401 while signed in logs out (clears the hint, calls handler)", async () => {
     const onUnauth = vi.fn();
     setUnauthorizedHandler(onUnauth);
-    tokenStore.set("old");
+    signedIn.set();
     fetchMock.mockResolvedValue(json(401, { detail: "יש להתחבר מחדש" }));
     await api("/api/users/me").catch(() => {});
-    expect(tokenStore.get()).toBeNull();
+    expect(signedIn.get()).toBe(false);
     expect(onUnauth).toHaveBeenCalledTimes(1);
   });
   it("401 from the login form itself (wrong password) does not trigger logout", async () => {
     const onUnauth = vi.fn();
     setUnauthorizedHandler(onUnauth);
-    tokenStore.set("still-valid");
+    signedIn.set();
     fetchMock.mockResolvedValue(json(401, { detail: "אימייל או סיסמה שגויים" }));
     await api("/api/auth/login", { method: "POST", body: {} }).catch(() => {});
-    expect(tokenStore.get()).toBe("still-valid");
+    expect(signedIn.get()).toBe(true);
     expect(onUnauth).not.toHaveBeenCalled();
   });
 });

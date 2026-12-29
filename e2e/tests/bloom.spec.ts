@@ -6,7 +6,7 @@ const shot = (name: string) => `screens/${name}.png`;
 
 test("landing page has 3 steps and big buttons", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "AttenGrow" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "הריכוז שלכם הוא מה שגורם לו לפרוח" })).toBeVisible();
   await expect(page.getByText("תתרכזו — ותראו מה צומח")).toBeVisible();
   await expect(page.locator(".step")).toHaveCount(3);
   await page.screenshot({ path: shot("landing"), fullPage: true });
@@ -16,12 +16,13 @@ test("landing page has 3 steps and big buttons", async ({ page }) => {
 
 test("live plant, low-focus reaction, garden, journal, profile", async ({ page, request }) => {
   test.setTimeout(150_000);
-  const { token } = await apiLogin(page, request, "נועה");
+  const { token, password } = await apiLogin(page, request, "נועה");
   const id = await addContent(request, token, { type: "text", title: "פרק בהיסטוריה", source: "טקסט ארוך. ".repeat(300), bed: "היסטוריה" });
   // the model is real; only its output is pinned to a low value so the 15 s "thirsty" rule is deterministic
   await page.addInitScript(() => ((window as any).__bloomScoreOverride = 0.2));
   await page.goto(`/content/${id}`);
   await expect(page.getByRole("img", { name: /הצמח שלך/ })).toBeVisible();
+  await page.getByRole("radio", { name: /לבנדר זן/ }).check(); // the user chooses the seed
   await page.getByRole("button", { name: "התחל סשן" }).click();
   await page.getByRole("button", { name: "אני מסכים" }).click();
   await expect(page.getByTestId("score")).toHaveText(/\d\.\d\d/, { timeout: 30_000 });
@@ -34,7 +35,7 @@ test("live plant, low-focus reaction, garden, journal, profile", async ({ page, 
 
   await page.getByRole("link", { name: /הגינה שלי/ }).first().click();
   await expect(page.getByRole("heading", { name: "הגינה שלי" })).toBeVisible();
-  await expect(page.getByLabel("ערוגה היסטוריה")).toBeVisible();
+  await expect(page.getByLabel("ערוגה היסטוריה").getByRole("img", { name: /לבנדר זן/ })).toBeVisible();
   await expect(page.getByRole("table", { name: "רשימת סשנים" })).toContainText("פרק בהיסטוריה");
   await page.screenshot({ path: shot("garden"), fullPage: true });
   await page.getByLabel("ערוגה היסטוריה").getByRole("link").first().click();
@@ -55,6 +56,7 @@ test("live plant, low-focus reaction, garden, journal, profile", async ({ page, 
   await page.goto("/history");
   await page.screenshot({ path: shot("garden-mobile"), fullPage: true });
   await page.goto("/profile");
+  await page.getByLabel("הסיסמה שלך").fill(password);
   await page.getByLabel(/כדי לאשר/).fill("מחק");
   await page.getByRole("button", { name: "מחיקת החשבון לצמיתות" }).click();
   await expect(page).toHaveURL(/\/$/);

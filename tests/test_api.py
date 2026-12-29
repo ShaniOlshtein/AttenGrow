@@ -103,8 +103,20 @@ def test_sessions_flow():
 def test_delete_account():
     email, h = new_user()
     requests.post(f"{BASE}/api/content", json={"type": "text", "title": "t", "source": "x"}, headers=h)
-    assert requests.delete(f"{BASE}/api/users/me", headers=h).status_code == 204
+    assert requests.delete(f"{BASE}/api/users/me", headers=h).status_code == 422  # the password is required
+    assert requests.post(f"{BASE}/api/users/me/delete", json={"current_password": "wrong"}, headers=h).status_code == 400
+    assert len(requests.get(f"{BASE}/api/content", headers=h).json()) == 1  # nothing was deleted
+    assert requests.post(f"{BASE}/api/users/me/delete", json={"current_password": "Secret123!"}, headers=h).status_code == 204
     assert requests.post(f"{BASE}/api/auth/login", json={"email": email, "password": "Secret123!"}).status_code == 401
+
+
+def test_password_confirmation_is_rate_limited_without_locking_login():
+    email, h = new_user()
+    url = f"{BASE}/api/users/me/delete"
+    for _ in range(5):
+        assert requests.post(url, json={"current_password": "wrong"}, headers=h).status_code == 400
+    assert requests.post(url, json={"current_password": "Secret123!"}, headers=h).status_code == 429
+    assert requests.post(f"{BASE}/api/auth/login", json={"email": email, "password": "Secret123!"}).status_code == 200
 
 
 def test_delete_account_removes_room_membership():
@@ -115,7 +127,7 @@ def test_delete_account_removes_room_membership():
     sid = requests.post(f"{BASE}/api/sessions", json={"content_id": _session(b), "room_code": code}, headers=b).json()["id"]
     requests.post(f"{BASE}/api/sessions/{sid}/readings", json={"position": 1, "score": 0.9}, headers=b)
     assert len(requests.get(f"{BASE}/api/rooms/{code}", headers=a).json()["members"]) == 2
-    assert requests.delete(f"{BASE}/api/users/me", headers=b).status_code == 204
+    assert requests.delete(f"{BASE}/api/users/me", json={"current_password": "Secret123!"}, headers=b).status_code == 204
     assert len(requests.get(f"{BASE}/api/rooms/{code}", headers=a).json()["members"]) == 1
 
 
@@ -163,6 +175,23 @@ def test_validation_messages_are_hebrew():
 def test_room_with_invalid_session_is_not_created():
     _, h = new_user()
     assert requests.post(f"{BASE}/api/rooms", json={"session_id": "nope"}, headers=h).status_code == 404
+
+
+def test_chosen_seed_is_saved_and_shared():
+    _, h = new_user()
+    cid = requests.post(f"{BASE}/api/content", json={"type": "text", "title": "זרע", "source": "טקסט"}, headers=h).json()
+    assert cid["species"] == "lotus"  # recommended for text
+    body = {"content_id": cid["id"]}
+    assert requests.post(f"{BASE}/api/sessions", json={**body, "species": "cactus"}, headers=h).status_code == 422
+    code = requests.post(f"{BASE}/api/rooms", headers=h).json()["code"]
+    sid = requests.post(f"{BASE}/api/sessions", json={**body, "species": "tulip", "room_code": code}, headers=h).json()["id"]
+    room = requests.post(f"{BASE}/api/rooms/{code}/presence", json={"state": "active", "session_id": sid}, headers=h).json()
+    assert room["members"][0]["species"] == "tulip"  # before any reading
+    assert requests.post(f"{BASE}/api/sessions/{sid}/end", headers=h).json()["species"] == "tulip"
+    plain = requests.post(f"{BASE}/api/sessions", json=body, headers=h).json()["id"]
+    assert requests.post(f"{BASE}/api/sessions/{plain}/end", headers=h).json()["species"] == "lotus"
+    garden = requests.get(f"{BASE}/api/garden", headers=h).json()
+    assert {p["session_id"]: p["species"] for b in garden["beds"] for p in b["plants"]} == {sid: "tulip", plain: "lotus"}
 
 
 def test_growth_garden_journal_badges():
@@ -252,3 +281,79 @@ def test_shared_bloom_when_fast_growth():
     for h in (a, b):
         assert len(requests.get(f"{BASE}/api/garden", headers=h).json()["shared_plants"]) == 1
         assert any(x["id"] == "bloomed_together" and x["earned"] for x in requests.get(f"{BASE}/api/badges", headers=h).json()["badges"])
+
+
+def _browser():
+    """A client that, like the browser, only holds the login cookie."""
+    email, _ = new_user()
+    b = requests.Session()
+    r = b.post(f"{BASE}/api/auth/login", json={"email": email, "password": "Secret123!"})
+    return b, r
+
+
+def test_login_cookie_is_httponly_and_works():
+    b, r = _browser()
+    cookie = r.headers["Set-Cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie and "path=/api" in cookie
+    assert b.get(f"{BASE}/api/users/me").status_code == 200
+    token = b.cookies.get("bloom_session")
+    assert b.post(f"{BASE}/api/auth/logout").status_code == 204
+    assert not b.cookies.get("bloom_session")
+    assert requests.get(f"{BASE}/api/users/me", cookies={"bloom_session": token}).status_code == 401  # denylisted too
+
+
+def test_cookie_requests_from_other_sites_are_blocked():
+    b, _ = _browser()
+    for site in ("cross-site", "same-site"):
+        assert b.post(f"{BASE}/api/auth/logout", headers={"Sec-Fetch-Site": site}).status_code == 403
+    assert b.get(f"{BASE}/api/users/me").status_code == 200  # still logged in
+    assert b.post(f"{BASE}/api/auth/logout", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 204
+
+
+def test_https_gets_hsts_and_secure_cookie_http_does_not():
+    direct = os.getenv("SERVER_URL", "http://localhost:8000")  # as behind the Load Balancer, without nginx
+    https = {"X-Forwarded-Proto": "https"}
+    assert requests.get(f"{direct}/health", headers=https).headers["Strict-Transport-Security"].startswith("max-age=31536000")
+    assert "Strict-Transport-Security" not in requests.get(f"{direct}/health").headers
+    assert requests.get(f"{BASE}/", headers=https).headers["Strict-Transport-Security"].startswith("max-age=31536000")
+    assert "Strict-Transport-Security" not in requests.get(f"{BASE}/").headers
+    email, _ = new_user()
+    login = {"email": email, "password": "Secret123!"}
+    assert "secure" in requests.post(f"{direct}/api/auth/login", json=login, headers=https).headers["Set-Cookie"].lower()
+    assert "secure" not in requests.post(f"{direct}/api/auth/login", json=login).headers["Set-Cookie"].lower()
+
+
+def test_abandoned_session_is_planted():
+    """A browser that vanished without /end. Needs MONGO_URL (direct DB access) to move the session into the past."""
+    from datetime import datetime, timedelta, timezone
+
+    import pytest
+    if not os.getenv("MONGO_URL"):
+        pytest.skip("set MONGO_URL to the test stack's database")
+    from bson import ObjectId
+    from pymongo import MongoClient
+    db = MongoClient(os.environ["MONGO_URL"])["focusflow"]
+    _, h = new_user()
+    cid = _session(h, "ננטש")
+
+    def open_session(minutes_ago, readings=2, paused=False):
+        sid = requests.post(f"{BASE}/api/sessions", json={"content_id": cid}, headers=h).json()["id"]
+        for sc in (0.6, 0.9)[:readings]:
+            requests.post(f"{BASE}/api/sessions/{sid}/readings", json={"position": 1, "score": sc}, headers=h)
+        t = (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).replace(microsecond=0)
+        db.sessions.update_one({"_id": ObjectId(sid)}, {"$set": {
+            "started_at": t - timedelta(minutes=5), "last_reading_at": t if readings else None, "active_since": None if paused else t}})
+        return sid, t.isoformat().replace("+00:00", "Z")
+
+    old, old_t = open_session(45)
+    old_paused, _ = open_session(45, paused=True)
+    late, late_t = open_session(45)
+    recent, _ = open_session(10)
+    empty, _ = open_session(45, readings=0)
+    # the late "end" of a browser that came back online keeps the real end time
+    assert requests.post(f"{BASE}/api/sessions/{late}/end", headers=h).json()["ended_at"] == late_t
+    plants = [p for b in requests.get(f"{BASE}/api/garden", headers=h).json()["beds"] for p in b["plants"]]
+    assert {p["session_id"] for p in plants} == {old, old_paused, late}
+    s = {x["id"]: x for x in requests.get(f"{BASE}/api/sessions", headers=h).json()}
+    assert s[old]["ended_at"] == old_t and s[old]["average_score"] == 0.75
+    assert s[recent]["ended_at"] is None and s[empty]["ended_at"] is None

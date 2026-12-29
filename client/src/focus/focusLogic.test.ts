@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { focusedText, nextThirst, NOT_THIRSTY, plantMood, THIRSTY_AFTER_MS } from "./focusLogic";
+import { focusedText, nextThirst, NOT_THIRSTY, plantMood, THIRSTY_AFTER_MS, nextGoal } from "./focusLogic";
 
 describe("plantMood", () => {
   const base = { phase: "running" as const, measuring: true, status: "tracking" as const, score: 0.8 };
@@ -50,5 +50,20 @@ describe("focusedText", () => {
   it("seconds under a minute, whole minutes after", () => {
     expect(focusedText(12.4)).toBe("12 שנ׳");
     expect(focusedText(125)).toBe("2 דק׳");
+  });
+});
+
+describe("nextGoal", () => {
+  const at = (focused: number) => {
+    const progress = Math.min(1, focused / 1440);
+    return nextGoal({ level: 0, level_exact: 12 * progress ** 0.4, progress, next_level_in: null, stage: "", blooms: 0, focused_seconds: focused });
+  };
+  it("counts down to the next visible stage", () => {
+    expect(at(0)).toContain("הזרע נובט");
+    expect(at(10)).toBe("עוד 35 שנ׳ מרוכזות לעלים הראשונים");
+    expect(at(60)).toBe("עוד 6 דק׳ מרוכזות לניצן");
+    expect(at(600)).toBe("עוד 3 דק׳ מרוכזות לפתיחת הניצן");
+    expect(at(1200)).toBe("עוד 4 דק׳ מרוכזות לפריחה המלאה 🌸");
+    expect(at(1440)).toContain("פריחה מלאה");
   });
 });

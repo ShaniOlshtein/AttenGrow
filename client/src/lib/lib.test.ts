@@ -17,10 +17,10 @@ describe("score bands", () => {
     expect(scoreLabel(0.95)).toBe("מרוכז/ת מאוד");
   });
   it("flower color by average", () => {
-    expect(flowerColor(null)).toBe("#e8b4c8");
-    expect(flowerColor(0.75)).toBe("#f2c14e");
-    expect(flowerColor(0.55)).toBe("#ef8a62");
-    expect(flowerColor(0.2)).toBe("#b39ddb");
+    expect(flowerColor(null)).toBe("lemon");
+    expect(flowerColor(0.75)).toBe("gold");
+    expect(flowerColor(0.55)).toBe("sun");
+    expect(flowerColor(0.2)).toBe("lemon");
   });
 });
 
@@ -29,7 +29,7 @@ describe("safeRedirect", () => {
     expect(safeRedirect("/content/abc?room=X")).toBe("/content/abc?room=X");
   });
   it("rejects anything that could leave the site", () => {
-    for (const bad of ["//evil.com", "/\\evil.com", "https://evil.com", "evil", "", null, undefined])
+    for (const bad of ["//evil.com", "/\t/evil.com", "/\\evil.com", "https://evil.com", "evil", "", null, undefined])
       expect(safeRedirect(bad)).toBe("/library");
   });
 });
