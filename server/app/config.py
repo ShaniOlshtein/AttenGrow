@@ -16,6 +16,11 @@ if not JWT_SECRET:
 JWT_ALG = "HS256"
 JWT_EXPIRES_MIN = 60
 BCRYPT_ROUNDS = 12
+BCRYPT_WORKERS = 2            # hashes running at once per instance (fixed: cpu_count() reports the host, not our quota)
+AUTH_COOKIE = "bloom_session"  # HttpOnly cookie that carries the JWT in the browser
+# https is normally detected from the request; deploy.sh also forces it in the cloud
+COOKIE_SECURE = os.getenv("COOKIE_SECURE") == "1"
+HSTS = "max-age=31536000"     # no includeSubDomains/preload: the parent domain is not ours
 LOGIN_MAX_FAILURES = 5
 LOGIN_WINDOW_SEC = 15 * 60
 ROOM_TTL_HOURS = 4            # a study room expires after this much inactivity
@@ -30,4 +35,5 @@ GOOD_SCORE = 0.7              # at or above: well focused
 FOCUS_THRESHOLD = 0.5          # score >= this counts as focused time
 STEP_SECONDS = float(os.getenv("BLOOM_STEP_SECONDS", "120"))  # one growth step per ~2 focused minutes
 BLOOM_LEVEL = 12               # 12 steps (~24-25 focused minutes) = full bloom -> earned break
+SESSION_IDLE_MINUTES = 30      # an open session with no activity for this long is closed (tab/computer died)
 MAX_READING_GAP = 6            # seconds a single reading may account for

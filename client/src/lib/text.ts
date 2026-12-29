@@ -7,9 +7,9 @@ export function passwordHint(p: string) {
   return kinds >= 3 && p.length >= 12 ? "סיסמה חזקה 💪" : "טיפ: סיסמה ארוכה עם אותיות, ספרות וסימנים חזקה יותר";
 }
 
-/** Only same-site paths may be used as a post-login redirect ("//x", "/\x" or "https://x" could leave the site). */
+/** Only same-site paths may be used as a post-login redirect ("//x", "/\x", "/<tab>/x" or "https://x" could leave the site). */
 export function safeRedirect(path: string | null | undefined, fallback = "/library") {
-  if (!path || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return fallback;
+  if (!path || !path.startsWith("/") || path.startsWith("//") || /[\\\s]/.test(path)) return fallback;
   return path;
 }
 

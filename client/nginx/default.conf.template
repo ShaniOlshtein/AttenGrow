@@ -1,3 +1,9 @@
+# HSTS only when the visitor came over https (the Load Balancer sets X-Forwarded-Proto); empty = header not sent
+map $http_x_forwarded_proto $hsts {
+    default "";
+    https "max-age=31536000";
+}
+
 server {
     listen ${PORT};
     server_name _;
@@ -8,9 +14,13 @@ server {
 
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
+    add_header Strict-Transport-Security $hsts always;
     # the site must not be framed by other sites (clickjacking); it embeds YouTube itself, which is unaffected
     add_header X-Frame-Options SAMEORIGIN always;
-    add_header Content-Security-Policy "frame-ancestors 'self'" always;
+    # XSS defence: only our own files (and the exact YouTube player scripts) may run - no inline scripts, no eval -
+    # and scripts can send data only to our own server. 'wasm-unsafe-eval' allows WebAssembly (the focus model) only.
+    # frame-src is open because users add their own web pages; those run sandboxed in an iframe.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-src https: http:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'" always;
 
     # API + health -> FastAPI (locally "server:8000"; in the cloud the Load Balancer routes these before nginx)
     location /api/ {

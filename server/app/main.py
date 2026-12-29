@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import config
 from .db import ensure_indexes
 from .routes import auth, content, insights, rooms, sessions, users
+from .security import is_https
 from .validation_messages import validation_detail
 
 logging.basicConfig(level=logging.INFO)
@@ -29,6 +30,14 @@ app = FastAPI(title="AttenGrow API", version="1.0.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=False,
                    allow_methods=["*"], allow_headers=["Authorization", "Content-Type"],
                    expose_headers=["X-Error-Code"])
+
+
+@app.middleware("http")
+async def hsts(request: Request, call_next):
+    response = await call_next(request)
+    if is_https(request):  # browsers ignore HSTS over plain http (local docker)
+        response.headers["Strict-Transport-Security"] = config.HSTS
+    return response
 
 
 @app.exception_handler(RequestValidationError)

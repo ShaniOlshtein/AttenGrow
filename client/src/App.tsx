@@ -1,4 +1,4 @@
-import { lazy, ReactNode, Suspense, useEffect } from "react";
+import { lazy, ReactNode, Suspense, useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "./auth";
 import { Logo, NotFound } from "./components/common";
@@ -17,11 +17,16 @@ const JournalPage = lazy(() => import("./pages/Journal"));
 const Profile = lazy(() => import("./pages/Profile"));
 const RoomJoin = lazy(() => import("./pages/RoomJoin"));
 
-const Spinner = () => <div className="center muted">טוען…</div>;
+const Spinner = ({ reconnecting = false }: { reconnecting?: boolean }) => (
+  <div className="center muted" role="status">
+    {reconnecting ? "אין כרגע חיבור לשרת. מנסים שוב אוטומטית…" : "טוען…"}
+  </div>
+);
 
 function Shell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
   const nav = useNavigate();
+  const [logoutError, setLogoutError] = useState(false);
   return (
     <>
       <header className="topbar">
@@ -34,13 +39,18 @@ function Shell({ children }: { children: ReactNode }) {
         </nav>
         <div className="userbox">
           <span className="hello" data-testid="display-name">
-            שלום, {user?.display_name}
+            שלום, <bdi>{user?.display_name}</bdi>
           </span>
           <button
             className="btn ghost"
             onClick={async () => {
-              await logout();
-              nav("/login", { replace: true });
+              setLogoutError(false);
+              try {
+                await logout();
+                nav("/login", { replace: true });
+              } catch {
+                setLogoutError(true);
+              }
             }}
           >
             התנתק
@@ -48,6 +58,11 @@ function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="page">
+        {logoutError && (
+          <p className="alert error" role="alert">
+            ההתנתקות לא הושלמה כי אין חיבור לשרת, ואתם עדיין מחוברים. נסו שוב.
+          </p>
+        )}
         <Suspense fallback={<Spinner />}>{children}</Suspense>
       </main>
     </>
@@ -55,21 +70,21 @@ function Shell({ children }: { children: ReactNode }) {
 }
 
 function Protected({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, reconnecting } = useAuth();
   const loc = useLocation();
   const here = loc.pathname + loc.search;
   const mustLogin = !loading && !user;
   useEffect(() => {
     if (mustLogin) storage.set(KEYS.returnTo, here, "session"); // come back here after login/registration
   }, [mustLogin, here]);
-  if (loading) return <Spinner />;
+  if (loading) return <Spinner reconnecting={reconnecting} />;
   if (!user) return <Navigate to="/login" replace state={{ from: here }} />;
   return <Shell>{children}</Shell>;
 }
 
 function PublicOnly({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuth();
-  if (loading) return <Spinner />;
+  const { user, loading, reconnecting } = useAuth();
+  if (loading) return <Spinner reconnecting={reconnecting} />;
   return user ? <Navigate to="/library" replace /> : <>{children}</>;
 }
 
