@@ -39,7 +39,7 @@ export default function HistoryList() {
                   <Link to={`/history/${s.id}`}>{fmtDate(s.started_at)}</Link>
                 </td>
                 <td>
-                  <Link to={`/history/${s.id}`}>{s.content_title}</Link>
+                  <Link to={`/history/${s.id}`}><bdi>{s.content_title}</bdi></Link>
                 </td>
                 <td>{duration(s)}</td>
                 <td>{s.reading_count}</td>

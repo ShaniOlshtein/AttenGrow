@@ -22,7 +22,7 @@ export type SessionSummary = Growth & {
   ended_at: string | null;
   reading_count: number;
   average_score: number | null;
-  species: Species;
+  species: Species | string; // older servers may send retired names: read it with toSpecies()
 };
 
 export type Reading = { score: number; position: number; created_at: string; attention?: number[] };

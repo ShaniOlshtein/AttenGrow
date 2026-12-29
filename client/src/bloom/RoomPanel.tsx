@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import { useFlash } from "../hooks/useFlash";
 import { errorMessage } from "../lib/text";
-import Plant, { Mood, STAGE_NAME } from "./Plant";
+import Plant, { Mood, SPECIES_NAME, stageLabel, toSpecies } from "./Plant";
 
 export type Member = {
   display_name: string;
   stage: string;
   level: number;
   level_exact?: number;
+  species?: string;
   last_score: number | null;
   status: "focused" | "needs_cheer" | "away" | "break" | "idle";
   status_label: string;
@@ -133,7 +134,7 @@ export default function RoomPanel({ code, me, onCreated, onLeft }: {
       {sun && (
         <div className="sun-burst" role="status" data-testid="sun">
           <span className="sun">☀️</span>
-          <span>{sun} שלח/ה לך עידוד!</span>
+          <span><bdi>{sun}</bdi> שלח/ה לך עידוד!</span>
         </div>
       )}
       <div className="row between">
@@ -153,12 +154,12 @@ export default function RoomPanel({ code, me, onCreated, onLeft }: {
         <ul className="buddies" aria-label="חברים בחדר">
           {others.map((m, i) => (
             <li key={`${i}-${m.display_name}`} className={`buddy st-${m.status}`} data-testid="buddy">
-              <Plant level={m.level_exact ?? m.level} mood={MOOD[m.status]} size={64} label={`הצמח של ${m.display_name}`} />
+              <Plant level={m.level_exact ?? m.level} species={toSpecies(m.species)} mood={MOOD[m.status]} size={60} label={`הצמח של ${m.display_name}`} />
               <div className="buddy-info">
-                <strong>{m.display_name}</strong>
+                <strong><bdi>{m.display_name}</bdi></strong>
                 <span className="buddy-status" data-testid="buddy-status">{m.status_label}</span>
                 <span className="muted small">
-                  {STAGE_NAME[m.stage]}{m.last_score !== null && m.status !== "away" ? ` · ${m.last_score.toFixed(2)}` : ""}
+                  {SPECIES_NAME[toSpecies(m.species)]} · {stageLabel(m.stage, m.level_exact ?? m.level)}{m.last_score !== null && m.status !== "away" ? ` · ${m.last_score.toFixed(2)}` : ""}
                 </span>
               </div>
             </li>
@@ -171,7 +172,7 @@ export default function RoomPanel({ code, me, onCreated, onLeft }: {
           {cheerMsg && <span className="muted small" role="status">{cheerMsg}</span>}
         </div>
       )}
-      <p className="muted small">משותפים רק שם התצוגה, ציון הריכוז ושלב הצמח — בלי וידאו ובלי נקודות פנים.</p>
+      <p className="muted small">משותפים רק שם התצוגה, ציון הריכוז, סוג הצמח ושלב הצמח — בלי וידאו ובלי נקודות פנים.</p>
     </section>
   );
 }

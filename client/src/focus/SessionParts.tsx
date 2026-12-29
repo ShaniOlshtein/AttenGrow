@@ -1,28 +1,41 @@
 /* Presentational parts of the watch-screen session panel (no state of their own). */
 import { Link } from "react-router-dom";
-import Plant, { Mood, Species, STAGE_NAME } from "../bloom/Plant";
+import Plant, { Mood, Species, SPECIES_NAME, stageLabel } from "../bloom/Plant";
+import SeedPicker from "../bloom/SeedPicker";
 import { fmtClock } from "../lib/text";
 import type { Growth } from "../types";
 import { focusedText, SessionPhase } from "./focusLogic";
 
 export type EndSummary = Growth & { reading_count: number; average_score: number | null };
 
-const stageName = (stage: string) => STAGE_NAME[stage] ?? "זרע";
-
-export function PlantStage(p: { level: number; species: Species; mood: Mood; reviving: boolean; growth: Growth; showProgress: boolean; grew: boolean }) {
+export function PlantStage(p: {
+  level: number;
+  species: Species;
+  mood: Mood;
+  reviving: boolean;
+  growth: Growth;
+  showProgress: boolean;
+  grew: boolean;
+  /** seconds of focus without a drop, right now */
+  streak?: number;
+}) {
   const pct = Math.round(Math.min(1, p.growth.progress) * 100);
+  const stage = stageLabel(p.growth.stage, p.growth.level_exact);
   return (
     <div className="plant-stage">
-      <Plant level={p.level} species={p.species} mood={p.mood} reviving={p.reviving} size={150}
-        label={`הצמח שלך: ${stageName(p.growth.stage)}`} />
+      <div className="plant-top">
+        {p.showProgress && <span className="pill">🔥 {focusedText(p.streak ?? 0)} רצף</span>}
+        <span className="plant-species">{SPECIES_NAME[p.species]}</span>
+      </div>
+      <Plant level={p.level} species={p.species} mood={p.mood} reviving={p.reviving} size={p.showProgress ? 185 : p.level > 0 ? 150 : 100} label={`הצמח שלך: ${stage}`} />
       {p.showProgress && (
         <>
           <p className="plant-caption" data-testid="plant-stage">
-            {stageName(p.growth.stage)} · {focusedText(p.growth.focused_seconds)} מרוכזות
+            {stage} · {focusedText(p.growth.focused_seconds)} מרוכזות
           </p>
           <div className="bloom-progress" aria-label={`התקדמות לפריחה: ${pct}%`} data-testid="bloom-progress">
             <div className="bar small-bar">
-              <div className="bar-fill" style={{ width: `${pct}%`, background: "var(--leaf-2)" }} />
+              <div className="bar-fill" style={{ width: `${pct}%`, background: "linear-gradient(90deg, var(--leaf-2), var(--sun))" }} />
             </div>
             <span className="muted small">
               לפריחה: {pct}%{p.grew ? " 🌱+" : ""}
@@ -35,7 +48,14 @@ export function PlantStage(p: { level: number; species: Species; mood: Mood; rev
 }
 
 /** Before a session / after declining consent / after the session ended. */
-export function SessionIntro({ phase, summary, onStart }: { phase: SessionPhase; summary: EndSummary | null; onStart: () => void }) {
+export function SessionIntro({ phase, summary, savedForLater = false, error = "", onStart, seed }: {
+  phase: SessionPhase;
+  summary: EndSummary | null;
+  savedForLater?: boolean;
+  error?: string;
+  onStart: () => void;
+  seed?: { value: Species; recommended: Species; onChange: (s: Species) => void };
+}) {
   return (
     <div className="stack">
       {phase === "idle" && <p className="muted small center-text">כל סשן שותל זרע — והוא גדל רק כשאת/ה מרוכז/ת.</p>}
@@ -53,6 +73,17 @@ export function SessionIntro({ phase, summary, onStart }: { phase: SessionPhase;
           הצמח נשתל בגינה 🌱 <Link to="/history">לגינה שלי</Link>
         </div>
       )}
+      {phase === "ended" && savedForLater && (
+        <p className="alert warn" role="status" data-testid="saved-for-later">
+          אין כרגע חיבור לשרת, אבל הצמח לא אבד 🌱 הוא יישתל בגינה אוטומטית כשהחיבור יחזור.
+        </p>
+      )}
+      {phase === "ended" && error && (
+        <p className="alert error" role="alert">
+          {error}
+        </p>
+      )}
+      {seed && <SeedPicker {...seed} legend={phase === "ended" ? "איזה צמח לגדל בסשן הבא?" : undefined} />}
       <button className="btn big" onClick={onStart}>
         {phase === "ended" ? "התחל סשן חדש" : "התחל סשן"}
       </button>

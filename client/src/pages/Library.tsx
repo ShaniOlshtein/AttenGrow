@@ -1,8 +1,11 @@
 import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
+import SeedPicker from "../bloom/SeedPicker";
+import Plant, { FULL_BLOOM, Species, SPECIES_NAME, toSpecies } from "../bloom/Plant";
 import { api, Content, ContentType, TYPE_LABEL } from "../api";
 import { FormMessage, Loading } from "../components/common";
 import { useApi } from "../hooks/useApi";
+import { KEYS, storage } from "../lib/storage";
 import { errorMessage, fmtDate } from "../lib/text";
 
 const PLACEHOLDER: Record<ContentType, string> = {
@@ -17,6 +20,13 @@ export default function Library() {
   const [msg, setMsg] = useState("");
   const [form, setForm] = useState({ type: "youtube" as ContentType, title: "", source: "", bed: "" });
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState(() => storage.get(KEYS.seed, "session"));
+  const newest = items?.[0];
+  const seed = toSpecies(picked ?? newest?.species);
+  const pick = (s: Species) => {
+    setPicked(s);
+    storage.set(KEYS.seed, s, "session"); // the watch screen plants it
+  };
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
@@ -60,11 +70,14 @@ export default function Library() {
           <ul className="list" aria-label="רשימת תוכן">
             {items.map((c) => (
               <li key={c.id} className="item">
+                <span className="item-plant" aria-hidden="true">
+                  <Plant level={FULL_BLOOM} species={toSpecies(c.species)} size={42} />
+                </span>
                 <Link to={`/content/${c.id}`} className="item-main">
-                  <strong>{c.title}</strong>
+                  <strong><bdi>{c.title}</bdi></strong>
                   <span className="muted small">
-                    {TYPE_LABEL[c.type]} · {fmtDate(c.created_at)}
-                    {c.bed ? ` · ערוגה: ${c.bed}` : ""}
+                    {TYPE_LABEL[c.type]} · {fmtDate(c.created_at)} · מומלץ: {SPECIES_NAME[toSpecies(c.species)]}
+                    {c.bed && <> · ערוגה: <bdi>{c.bed}</bdi></>}
                   </span>
                 </Link>
                 <Link className="btn small" to={`/content/${c.id}`}>פתח</Link>
@@ -73,6 +86,17 @@ export default function Library() {
             ))}
           </ul>
         )}
+        {newest && (
+          <div className="seed-box">
+            <SeedPicker value={seed} onChange={pick} />
+            <Link className="btn big gold" to={`/content/${newest.id}`} state={{ start: true }}>
+              התחל סשן עם {SPECIES_NAME[seed]}
+            </Link>
+            <p className="muted small">
+              התוכן האחרון שהוספת: <bdi>{newest.title}</bdi>. הזרע שבחרת יחכה גם אם תפתחו תוכן אחר מהרשימה.
+            </p>
+          </div>
+        )}
       </section>
 
       <section className="card">
@@ -80,7 +104,7 @@ export default function Library() {
         <form onSubmit={add} className="stack" noValidate>
           <label>
             כותרת
-            <input value={form.title} maxLength={200} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            <input dir="auto" value={form.title} maxLength={200} onChange={(e) => setForm({ ...form, title: e.target.value })} />
           </label>
           <label>
             סוג
@@ -93,7 +117,7 @@ export default function Library() {
           <label>
             {form.type === "text" ? "הטקסט" : "קישור"}
             {form.type === "text" ? (
-              <textarea rows={6} value={form.source} placeholder={PLACEHOLDER.text}
+              <textarea dir="auto" rows={6} value={form.source} placeholder={PLACEHOLDER.text}
                 onChange={(e) => setForm({ ...form, source: e.target.value })} />
             ) : (
               <input dir="ltr" type="url" value={form.source} placeholder={PLACEHOLDER[form.type]}
@@ -102,7 +126,7 @@ export default function Library() {
           </label>
           <label>
             ערוגה / נושא (לא חובה)
-            <input value={form.bed} maxLength={40} placeholder="למשל: היסטוריה" list="beds"
+            <input dir="auto" value={form.bed} maxLength={40} placeholder="למשל: היסטוריה" list="beds"
               onChange={(e) => setForm({ ...form, bed: e.target.value })} />
             <datalist id="beds">
               {[...new Set((items ?? []).map((c) => c.bed).filter(Boolean))].map((b) => <option key={b!} value={b!} />)}

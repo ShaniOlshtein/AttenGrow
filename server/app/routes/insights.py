@@ -10,6 +10,7 @@ from ..db import db
 from ..growth import growth, species_of
 from ..security import current_user
 from ..services.rooms import shared_plants_for
+from ..services.sessions import close_abandoned
 from ..utils import iso, now
 
 router = APIRouter(tags=["bloom"])
@@ -18,6 +19,7 @@ TZ_OFFSET = Query(0, ge=-840, le=840)  # JS getTimezoneOffset(): minutes, UTC - 
 
 
 async def ended_sessions(user: dict, since=None) -> list[dict]:
+    await close_abandoned(user)
     q = {"user_id": user["_id"], "ended_at": {"$ne": None}}
     if since:
         q["started_at"] = {"$gte": since}
@@ -27,7 +29,7 @@ async def ended_sessions(user: dict, since=None) -> list[dict]:
 def plant(s: dict) -> dict:
     g = growth(s.get("focused_seconds", 0))
     return {"session_id": str(s["_id"]), "title": s.get("content_title", ""), "content_type": s.get("content_type"),
-            "species": species_of(s.get("content_type")), "bed": s.get("bed") or NO_BED,
+            "species": species_of(s.get("content_type"), s.get("species")), "bed": s.get("bed") or NO_BED,
             "started_at": iso(s["started_at"]), "ended_at": iso(s.get("ended_at")),
             "average_score": s.get("average_score"), "reading_count": s.get("reading_count", 0),
             "focused_minutes": round(g["focused_seconds"] / 60, 1), **g}

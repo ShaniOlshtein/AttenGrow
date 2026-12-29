@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { Logo } from "../components/common";
+import Scenery from "../components/Scenery";
 import { KEYS, storage } from "../lib/storage";
 import { errorMessage, safeRedirect } from "../lib/text";
 
@@ -32,17 +33,18 @@ export default function Login() {
 
   return (
     <main className="auth-page">
+      <Scenery />
       <form className="card auth-card" onSubmit={submit} noValidate>
         <Logo />
         <h1>התחברות</h1>
         {loc.state?.registered && <p className="alert ok" role="status">נרשמת בהצלחה! עכשיו אפשר להתחבר.</p>}
         <label>
           אימייל
-          <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <input dir="ltr" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </label>
         <label>
           סיסמה
-          <input type="password" autoComplete="current-password" value={password}
+          <input dir="ltr" type="password" autoComplete="current-password" value={password}
             onChange={(e) => setPassword(e.target.value)} required />
         </label>
         {error && <p className="alert error" role="alert">{error}</p>}

@@ -44,7 +44,7 @@ export default function RoomJoin() {
         <section className="card stack">
           <p>הוזמנת ללמוד בחדר <strong dir="ltr">{code}</strong>. כל אחד לומד את התוכן שלו ורואה את הצמח של החברים גדל.</p>
           <p className="alert warn">
-            🔒 רק שם התצוגה, ציון הריכוז ושלב הצמח משותפים — בלי וידאו ובלי נקודות פנים. אפשר לצאת מהחדר בכל רגע.
+            🔒 רק שם התצוגה, ציון הריכוז, סוג הצמח ושלב הצמח משותפים — בלי וידאו ובלי נקודות פנים. אפשר לצאת מהחדר בכל רגע.
           </p>
           {error && <p className="alert error" role="alert">{error}</p>}
           <div className="row">
@@ -63,7 +63,7 @@ export default function RoomJoin() {
               {items.map((c) => (
                 <li key={c.id} className="item">
                   <Link className="item-main" to={`/content/${c.id}?room=${code}`}>
-                    <strong>{c.title}</strong>
+                    <strong><bdi>{c.title}</bdi></strong>
                     <span className="muted small">{TYPE_LABEL[c.type]}</span>
                   </Link>
                   <Link className="btn small" to={`/content/${c.id}?room=${code}`}>ללמוד בחדר</Link>

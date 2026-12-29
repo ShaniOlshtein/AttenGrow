@@ -2,10 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..db import db, find_owned
-from ..growth import credited_seconds, growth, species_of
+from ..growth import Species, credited_seconds, growth, species_of
 from ..security import current_user
 from ..services.rooms import norm as norm_room
 from ..services.rooms import on_reading
+from ..services.sessions import close_abandoned
 from ..utils import http_error, iso, now
 from .content import get_owned
 
@@ -25,6 +26,7 @@ class SessionIn(BaseModel):
     room_code: str | None = Field(default=None, max_length=12)
     # False = the video is not playing yet: no reading is accepted / no time counted until /resume
     playing: bool = True
+    species: Species | None = None  # the seed chosen for this session; None = recommended for the content type
 
 
 class ReadingIn(BaseModel):
@@ -38,7 +40,7 @@ def summary(s: dict) -> dict:
             "content_type": s.get("content_type"), "bed": s.get("bed"),
             "started_at": iso(s["started_at"]), "ended_at": iso(s.get("ended_at")),
             "reading_count": s.get("reading_count", 0), "average_score": s.get("average_score"),
-            "species": species_of(s.get("content_type")), **growth(s.get("focused_seconds", 0))}
+            "species": species_of(s.get("content_type"), s.get("species")), **growth(s.get("focused_seconds", 0))}
 
 
 async def get_session(session_id: str, user: dict) -> dict:
@@ -56,7 +58,7 @@ async def start(body: SessionIn, user: dict = Depends(current_user)):
     doc = {"user_id": user["_id"], "content_id": c["_id"], "content_title": c["title"], "content_type": c["type"],
            "bed": c.get("bed"), "started_at": now(), "ended_at": None, "reading_count": 0, "score_sum": 0.0,
            "average_score": None, "room_code": room_code, "focused_seconds": 0.0, "last_reading_at": None,
-           "playing": body.playing, "active_since": None}
+           "playing": body.playing, "active_since": None, "species": body.species}
     if body.playing:
         doc["active_since"] = doc["started_at"]
     res = await db.sessions.insert_one(doc)
@@ -118,6 +120,7 @@ async def resume(session_id: str, user: dict = Depends(current_user)):
 
 @router.post("/{session_id}/end")
 async def end(session_id: str, user: dict = Depends(current_user)):
+    await close_abandoned(user)  # a late "end" (sent when the network returned) keeps the real end time
     s = await get_session(session_id, user)
     if not s.get("ended_at"):
         cnt = s.get("reading_count", 0)
@@ -132,6 +135,7 @@ async def end(session_id: str, user: dict = Depends(current_user)):
 
 @router.get("")
 async def list_sessions(user: dict = Depends(current_user)):
+    await close_abandoned(user)
     cur = db.sessions.find({"user_id": user["_id"]}).sort("started_at", -1).limit(500)
     return [summary(s) async for s in cur]
 

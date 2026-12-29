@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { AttentionStrip } from "../bloom/AttentionStrip";
-import Plant, { SPECIES_NAME, STAGE_NAME } from "../bloom/Plant";
+import Plant, { SPECIES_NAME, stageLabel, toSpecies } from "../bloom/Plant";
 import { AsyncView, ScoreValue } from "../components/common";
 import { duration } from "../components/HistoryList";
 import { ScoreChart } from "../focus/widgets";
@@ -22,7 +22,7 @@ function SessionView({ s }: { s: SessionDetail }) {
     <div className="stack">
       <div className="row between">
         <div>
-          <h1>{s.content_title}</h1>
+          <h1><bdi>{s.content_title}</bdi></h1>
           <p className="muted">
             {fmtDate(s.started_at)} · {duration(s)} · {s.reading_count} מדידות · ממוצע <ScoreValue v={s.average_score} />
           </p>
@@ -32,14 +32,14 @@ function SessionView({ s }: { s: SessionDetail }) {
         </Link>
       </div>
       <section className="card plant-hero">
-        <Plant level={s.level_exact ?? s.level} species={s.species} color={flowerColor(s.average_score)} mood="still" size={110} />
+        <Plant level={s.level_exact ?? s.level} species={toSpecies(s.species)} color={flowerColor(s.average_score)} mood="still" size={140} />
         <div>
           <h2>
-            {SPECIES_NAME[s.species]} · {STAGE_NAME[s.stage]}
+            {SPECIES_NAME[toSpecies(s.species)]} · {stageLabel(s.stage, s.level_exact ?? s.level)}
           </h2>
           <p>
             {Math.round(s.focused_seconds / 60)} דקות מרוכזות{s.blooms > 0 ? ` · פרח ${s.blooms} פעמים 🌼` : ""}
-            {s.bed ? ` · ערוגה: ${s.bed}` : ""}
+            {s.bed && <> · ערוגה: <bdi>{s.bed}</bdi></>}
           </p>
         </div>
       </section>

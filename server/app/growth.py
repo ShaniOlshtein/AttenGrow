@@ -1,19 +1,21 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from . import config
 
 CURVE = 0.4  # ease-out exponent: fast visible growth at the start, slower towards the flower
 
 STAGES = ["seed", "sprout", "sprout", "leaves", "leaves", "leaves", "leaves", "bud", "bud", "bud", "bud", "bud", "flower"]
-SPECIES = {"youtube": "sunflower", "text": "fern", "web": "cactus"}
-DEFAULT_SPECIES = "fern"
+Species = Literal["sunflower", "lotus", "tulip", "lavender"]
+RECOMMENDED_SPECIES: dict[str, Species] = {"youtube": "sunflower", "text": "lotus", "web": "tulip"}
+DEFAULT_SPECIES: Species = "sunflower"
 
 
-def species_of(content_type: str | None) -> str:
-    """Plant species is chosen by the content type (YouTube = sunflower, text = fern, web = cactus)."""
-    return SPECIES.get(content_type or "", DEFAULT_SPECIES)
+def species_of(content_type: str | None, chosen: str | None = None) -> str:
+    """The seed the user chose for the session; otherwise the one recommended for the content type."""
+    return chosen or RECOMMENDED_SPECIES.get(content_type or "", DEFAULT_SPECIES)
 
 
 def growth(focused_seconds: float) -> dict:

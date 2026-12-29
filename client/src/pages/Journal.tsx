@@ -62,7 +62,7 @@ export default function JournalPage() {
 
       <section className="card tips">
         <h2>טיפים מהגנן 🌿</h2>
-        <ul>{j.tips.map((t) => <li key={t}>{t}</li>)}</ul>
+        <ul>{j.tips.map((t) => <li key={t} dir="auto">{t}</li>)}</ul>
       </section>
 
       <div className="grid-2">
@@ -76,7 +76,7 @@ export default function JournalPage() {
             <ul className="list">
               {j.by_bed.map((b) => (
                 <li key={b.name} className="bed-row">
-                  <span>{b.name}</span>
+                  <span><bdi>{b.name}</bdi></span>
                   <div className="bar small-bar"><div className="bar-fill" style={{ width: `${(b.average_score ?? 0) * 100}%`, background: scoreColor(b.average_score ?? 0) }} /></div>
                   <strong>{b.average_score?.toFixed(2) ?? "—"}</strong>
                 </li>
@@ -93,7 +93,7 @@ export default function JournalPage() {
         </p>
         {j.attention_strips.length === 0 ? <p className="muted">אין עדיין נתונים.</p> : j.attention_strips.map((s) => (
           <div key={s.session_id} className="strip-row">
-            <Link to={`/history/${s.session_id}`} className="small">{s.title} · {fmtDate(s.started_at)}</Link>
+            <Link to={`/history/${s.session_id}`} className="small"><bdi>{s.title}</bdi> · {fmtDate(s.started_at)}</Link>
             <AttentionStrip weights={s.weights} />
           </div>
         ))}

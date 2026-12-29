@@ -2,7 +2,7 @@
 All state lives in Mongo, so any number of stateless server instances can serve a room."""
 from .. import config
 from ..db import db
-from ..growth import growth
+from ..growth import growth, species_of
 from ..utils import iso, now
 
 
@@ -18,6 +18,7 @@ async def on_reading(session: dict, focused_seconds: float, score: float) -> Non
     g = growth(focused_seconds)
     t = now()
     upd = {"members.$.level": g["level"], "members.$.level_exact": g["level_exact"], "members.$.stage": g["stage"],
+           "members.$.species": species_of(session.get("content_type"), session.get("species")),
            "members.$.last_score": score, "members.$.updated_at": t, "members.$.presence": "active", "last_activity": t}
     bloomed = g["level"] >= config.BLOOM_LEVEL
     if bloomed:

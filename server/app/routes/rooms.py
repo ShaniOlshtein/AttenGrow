@@ -1,6 +1,6 @@
 """Shared garden ("לומדים ביחד"): study rooms with short polling.
 All state lives in Mongo (works with several stateless Cloud Run instances, no sticky sessions).
-Only display name, focus score and plant stage are shared - never video or landmarks."""
+Only display name, focus score and the plant (species + stage) are shared - never video or landmarks."""
 import secrets
 import uuid
 
@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from .. import config
 from ..db import db
+from ..growth import DEFAULT_SPECIES, species_of
 from ..security import current_user
 from ..services.rooms import norm
 from ..utils import iso, now, oid
@@ -36,8 +37,11 @@ class PresenceIn(BaseModel):
 async def attach_session(session_id: str | None, user: dict, code: str):
     if not session_id:
         return
-    await db.sessions.update_one({"_id": oid(session_id, SESSION), "user_id": user["_id"], "ended_at": None},
-                                 {"$set": {"room_code": code}})
+    s = await db.sessions.find_one_and_update(
+        {"_id": oid(session_id, SESSION), "user_id": user["_id"], "ended_at": None}, {"$set": {"room_code": code}})
+    if s:  # friends see the right plant from the first moment, before any reading
+        await db.rooms.update_one({"code": code, "members.user_id": user["_id"]},
+                                  {"$set": {"members.$.species": species_of(s.get("content_type"), s.get("species"))}})
 
 
 def new_member(user: dict) -> dict:
@@ -73,7 +77,7 @@ def room_out(room: dict, user: dict) -> dict:
     for m in room["members"]:
         key, label = status_of(m)
         members.append({"display_name": m["display_name"], "stage": m["stage"], "level": m["level"],
-                        "level_exact": m.get("level_exact", m["level"]),
+                        "level_exact": m.get("level_exact", m["level"]), "species": m.get("species") or DEFAULT_SPECIES,
                         "last_score": m["last_score"], "status": key, "status_label": label,
                         "updated_at": iso(m["updated_at"]), "is_me": m["user_id"] == user["_id"]})
     cheers = [{"id": c["id"], "from": c["from_name"], "at": iso(c["at"])} for c in room.get("cheers", [])

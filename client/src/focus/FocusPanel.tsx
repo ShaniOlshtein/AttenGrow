@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api";
-import { Species } from "../bloom/Plant";
+import { Species, toSpecies } from "../bloom/Plant";
 import { useTween } from "../bloom/useTween";
 import { useFlash } from "../hooks/useFlash";
-import { LOW_SCORE } from "../lib/score";
+import { FOCUS_THRESHOLD, LOW_SCORE } from "../lib/score";
 import { KEYS, storage } from "../lib/storage";
 import type { Growth } from "../types";
 import { EngineStatus, FocusEngine, listCameras, Prediction, preloadModels } from "./engine";
 import { BREAK_SECONDS, plantMood, SessionPhase } from "./focusLogic";
 import { useCountdown, useThirsty } from "./focusHooks";
+import { endSession, isRetryable } from "./pendingEnds";
 import { isMeasuring, Playback, PLAYBACK_TEXT, PlaybackEvent, TAB_HIDDEN_TEXT } from "./playback";
 import { BreakBox, CameraControls, EndSummary, PlantStage, SessionIntro } from "./SessionParts";
 import { ConsentDialog, ScoreChart, ScoreMeter } from "./widgets";
@@ -35,7 +36,10 @@ export type FocusHooks = {
 
 export default function FocusPanel(props: {
   contentId: string;
+  /** the seed recommended for this content (the user may pick another) */
   species: Species;
+  /** open the camera consent right away (the user pressed "start" in the library) */
+  autoStart?: boolean;
   hooks: FocusHooks;
   roomCode?: string | null;
   onSession?: (id: string | null) => void;
@@ -45,9 +49,12 @@ export default function FocusPanel(props: {
   /** the player can't report play/pause (YouTube API blocked): the user reports it */
   manualPlayback?: boolean;
 }) {
-  const { contentId, species, hooks, roomCode, playback, onPlayback, manualPlayback } = props;
+  const { contentId, species: recommended, hooks, roomCode, playback, onPlayback, manualPlayback } = props;
   const measuring = !playback || isMeasuring(playback);
-  const [phase, setPhase] = useState<SessionPhase>("idle");
+  const [phase, setPhase] = useState<SessionPhase>(props.autoStart ? "consent" : "idle");
+  const [seed, setSeed] = useState<Species>(() => toSpecies(storage.get(KEYS.seed, "session") ?? recommended));
+  const [planted, setPlanted] = useState<Species>(seed); // the plant of the current / last session
+  const [streakFrom, setStreakFrom] = useState(0); // focused seconds when the current streak began
   const [status, setStatus] = useState<EngineStatus>("loading");
   const [error, setError] = useState("");
   const [score, setScore] = useState<number | null>(null);
@@ -58,6 +65,8 @@ export default function FocusPanel(props: {
   const [growth, setGrowth] = useState<Growth>(ZERO);
   const [autoPause, setAutoPause] = useState(() => storage.get(KEYS.autoPause) === "1");
   const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(false); // the last reading could not reach the server
+  const [savedForLater, setSavedForLater] = useState(false); // ended while the server was unreachable
   const [grew, flashGrew] = useFlash(GREW_FLASH_MS, false);
   const [breakLeft, setBreakLeft] = useCountdown(phase === "break");
   const thirst = useThirsty();
@@ -66,6 +75,7 @@ export default function FocusPanel(props: {
   const sessionId = useRef<string | null>(null);
   const preview = useRef<HTMLDivElement>(null);
   const bloomsSeen = useRef(0);
+  const focusedNow = useRef(0); // focused seconds in the last growth update
   const lastLevel = useRef(0); // level_exact of the last growth update (to flash "grew")
   const starting = useRef(false); // guards against double clicks
   const ending = useRef(false);
@@ -104,13 +114,26 @@ export default function FocusPanel(props: {
     return () => clearTimeout(t);
   }, []);
 
-  const endOnServer = async () => {
+  const endOnServer = async (keepalive = false) => {
     const id = sessionId.current;
     sessionId.current = null;
     props.onSession?.(null);
     if (!id) return null;
-    return api<EndSummary>(`/api/sessions/${id}/end`, { method: "POST" });
+    return endSession<EndSummary>(id, keepalive);
   };
+
+  // closing the tab / refreshing: React does not unmount, so end the session here (keepalive outlives the page)
+  useEffect(() => {
+    const onHide = () => {
+      if (!sessionId.current) return;
+      engine.current?.stop();
+      endOnServer(true).catch(() => {});
+      setPhase("ended"); // only seen if the browser restores this page from its back/forward cache
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => window.removeEventListener("pagehide", onHide);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- uses refs only
+  }, []);
 
   useEffect(
     () => () => {
@@ -124,6 +147,7 @@ export default function FocusPanel(props: {
   const applyGrowth = (g: Growth) => {
     if (g.level_exact > lastLevel.current + 1e-3) flashGrew(true);
     lastLevel.current = g.level_exact;
+    focusedNow.current = g.focused_seconds;
     setGrowth(g);
     if (g.blooms > bloomsSeen.current) {
       bloomsSeen.current = g.blooms;
@@ -134,6 +158,7 @@ export default function FocusPanel(props: {
   const handlePrediction = (p: Prediction) => {
     if (!live.current.measuring) return; // video not playing: nothing is shown, sent or grown
     setScore(p.score);
+    if (p.score < FOCUS_THRESHOLD) setStreakFrom(focusedNow.current);
     setHistory((h) => [...h.slice(-(LIVE_POINTS - 1)), p.score]);
     if (thirst.observe(p.score) === "thirsty" && live.current.autoPause) live.current.hooks.pause?.();
     const id = sessionId.current;
@@ -143,8 +168,12 @@ export default function FocusPanel(props: {
       method: "POST",
       body: { position, score: Number(p.score.toFixed(4)), attention: p.attention?.slice(0, 100) ?? null },
     })
-      .then(applyGrowth)
+      .then((g) => {
+        setOffline(false);
+        applyGrowth(g);
+      })
       .catch((err: ApiError) => {
+        if (err.status === 0) setOffline(true);
         // a "paused" 409 can only be a reading that raced a pause - dropped on purpose
         if (err.code === "session_ended") setError(err.message);
       });
@@ -204,8 +233,14 @@ export default function FocusPanel(props: {
     setScore(null);
     setHistory([]);
     setSummary(null);
+    setOffline(false);
+    setSavedForLater(false);
     setGrowth(ZERO);
     lastLevel.current = 0;
+    focusedNow.current = 0;
+    setStreakFrom(0);
+    setPlanted(seed);
+    storage.remove(KEYS.seed, "session"); // used up: the next content gets its own recommendation
     thirst.reset();
     bloomsSeen.current = 0;
     setStatus("loading");
@@ -217,7 +252,7 @@ export default function FocusPanel(props: {
     try {
       const s = await api<{ id: string }>("/api/sessions", {
         method: "POST",
-        body: { content_id: contentId, room_code: roomCode ?? null, playing: playingForServer },
+        body: { content_id: contentId, room_code: roomCode ?? null, playing: playingForServer, species: seed },
       });
       sessionId.current = s.id;
       serverPlaying.current = playingForServer;
@@ -243,8 +278,9 @@ export default function FocusPanel(props: {
       setSummary(await endOnServer());
       setPhase("ended");
     } catch (err) {
-      setError((err as Error).message);
-      ending.current = false;
+      if (isRetryable(err)) setSavedForLater(true);
+      else setError((err as Error).message);
+      setPhase("ended");
     } finally {
       setBusy(false);
     }
@@ -265,6 +301,11 @@ export default function FocusPanel(props: {
     storage.set(KEYS.autoPause, on ? "1" : "0");
   };
 
+  const pickSeed = (s: Species) => {
+    setSeed(s);
+    storage.set(KEYS.seed, s, "session");
+  };
+
   const running = phase === "running" || phase === "break";
   const mood = running || phase === "ended" ? plantMood({ phase, measuring, status, score }) : "still";
   const plantLevel = useTween(phase === "ended" && summary ? summary.level_exact : growth.level_exact, PLANT_GLIDE_MS);
@@ -273,11 +314,12 @@ export default function FocusPanel(props: {
     <section className="card session" aria-label="סשן מדידה">
       {phase === "consent" && <ConsentDialog onAgree={agree} onDecline={() => setPhase("declined")} />}
 
-      <PlantStage level={plantLevel} species={species} mood={mood} reviving={thirst.reviving || grew} growth={growth}
-        showProgress={running} grew={grew} />
+      <PlantStage level={plantLevel} species={running || phase === "ended" ? planted : seed} mood={mood} reviving={thirst.reviving || grew} growth={growth}
+        showProgress={running} grew={grew} streak={Math.max(0, growth.focused_seconds - streakFrom)} />
 
       {(phase === "idle" || phase === "declined" || phase === "ended") && (
-        <SessionIntro phase={phase} summary={summary} onStart={() => setPhase("consent")} />
+        <SessionIntro phase={phase} summary={summary} savedForLater={savedForLater} error={error} onStart={() => setPhase("consent")}
+          seed={{ value: seed, recommended, onChange: pickSeed }} />
       )}
 
       {phase === "break" && <BreakBox secondsLeft={breakLeft} busy={busy} onResume={resume} onEnd={end} />}
@@ -339,6 +381,11 @@ export default function FocusPanel(props: {
           {score !== null && score < LOW_SCORE && !thirst.thirsty && (
             <p className="alert error" role="alert">
               הריכוז ירד — נסו לחזור לתוכן 🙂
+            </p>
+          )}
+          {offline && (
+            <p className="alert warn" role="status" data-testid="offline">
+              אין חיבור לשרת. מה שכבר צמח שמור, אבל הצמח ימשיך לגדול רק כשהחיבור יחזור.
             </p>
           )}
           {error && (

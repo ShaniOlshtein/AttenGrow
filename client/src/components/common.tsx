@@ -36,7 +36,7 @@ export function AsyncView({ status, error, children }: { status: LoadStatus; err
 
 /** A score 0..1 in its band color, or "no readings". */
 export const ScoreValue = ({ v }: { v: number | null }) =>
-  v === null ? <span className="muted">אין מדידות</span> : <strong style={{ color: scoreColor(v) }}>{v.toFixed(2)}</strong>;
+  v === null ? <span className="muted">אין מדידות</span> : <strong className="score-value" style={{ borderColor: scoreColor(v) }}>{v.toFixed(2)}</strong>;
 
 /** Form feedback: error (role=alert) or success (role=status). */
 export function FormMessage({ kind, text }: { kind: "ok" | "error"; text: string }) {

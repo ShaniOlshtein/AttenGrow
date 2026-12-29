@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { Logo } from "../components/common";
+import Scenery from "../components/Scenery";
 import { errorMessage, passwordHint } from "../lib/text";
 
 export default function Register() {
@@ -35,20 +36,21 @@ export default function Register() {
 
   return (
     <main className="auth-page">
+      <Scenery />
       <form className="card auth-card" onSubmit={submit} noValidate>
         <Logo />
         <h1>הרשמה</h1>
         <label>
           שם תצוגה
-          <input autoComplete="nickname" maxLength={50} value={form.display_name} onChange={set("display_name")} />
+          <input dir="auto" autoComplete="nickname" maxLength={50} value={form.display_name} onChange={set("display_name")} />
         </label>
         <label>
           אימייל
-          <input type="email" autoComplete="email" value={form.email} onChange={set("email")} />
+          <input dir="ltr" type="email" autoComplete="email" value={form.email} onChange={set("email")} />
         </label>
         <label>
           סיסמה (לפחות 8 תווים)
-          <input type="password" autoComplete="new-password" value={form.password} onChange={set("password")} />
+          <input dir="ltr" type="password" autoComplete="new-password" value={form.password} onChange={set("password")} />
           <small className="muted">{passwordHint(form.password)}</small>
         </label>
         {error && <p className="alert error" role="alert">{error}</p>}
