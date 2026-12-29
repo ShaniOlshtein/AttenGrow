@@ -79,5 +79,4 @@
 
 * **אהובה פוגל (Ahuva Fogel)**
 * **שני אולשטיין (Shani Olshtein)**
-* **מיכל דוד (Michal David)**
-* 
+* **מיכל דוד (Michal David)** 
